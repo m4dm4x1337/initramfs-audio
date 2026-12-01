@@ -1,0 +1,9 @@
+initramfs-audio_*_*
+initramfs-audio_*.dsc
+initramfs-audio_*.tar.*
+initramfs-audio/debian/files
+initramfs-audio/debian/initramfs-audio/
+initramfs-audio/debian/initramfs-audio.substvars
+initramfs-audio/debian/initramfs-audio.debhelper.log
+initramfs-audio/debian/debhelper-build-stamp
+initramfs-audio/debian/.debhelper/

@@ -1,0 +1,114 @@
+#!/bin/sh
+
+# Initramfs-Audio (init-top script)
+# Copyright (C) 2026 m4dm4x1337
+#
+# This file is part of the initramfs-audio debian package.
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+
+PREREQ="udev"
+
+prereqs() {
+  echo "${PREREQ}"
+}
+
+case "$1" in
+  prereqs)
+    prereqs
+    exit 0
+    ;;
+esac
+
+. /scripts/functions
+
+do_sleep() {
+  # BusyBox ash 1.36 can interrupt its sleep builtin on SIGCHLD, which makes
+  # background-process polling loops run too fast.  Use the external applet.
+  # https://web.archive.org/web/20241009195646/https://bugs.busybox.net/show_bug.cgi?id=15619
+  /bin/sleep "$@"
+}
+
+if [ -s /etc/initramfs-audio/initramfs.conf ]; then
+  . /etc/initramfs-audio/initramfs.conf || true
+fi
+
+log_begin_msg "Initializing initramfs-audio"
+
+if ! find /lib/modules/*/kernel/sound/ -type f -name '*.ko*' 2>/dev/null | grep -q .; then
+  log_warning_msg "No sound modules found in initramfs, skipping mixer setup"
+  log_end_msg
+  exit 0
+fi
+
+if ! command -v amixer >/dev/null 2>&1; then
+  log_warning_msg "The amixer command does not exist, skipping mixer setup"
+  log_end_msg
+  exit 0
+fi
+
+COUNT=5
+while [ $COUNT -gt 0 ] && [ ! -e /dev/snd/controlC0 ]; do
+  COUNT=$(( COUNT - 1 ))
+  do_sleep 1
+done
+
+if [ ! -e /dev/snd/controlC0 ]; then
+  log_warning_msg "Audio control device /dev/snd/controlC0 did not appear after waiting 5 seconds"
+  log_end_msg
+  exit 0
+fi
+
+if grep -q '^audio:' /etc/group 2>/dev/null; then
+  :
+else
+  echo 'audio:x:29:' >> /etc/group
+fi
+
+MATCHED=0
+CONFIGURED=0
+CONTROLS="$( amixer scontrols 2>/dev/null || true )"
+
+while IFS= read -r line; do
+  case "$line" in
+    "Simple mixer control '"*"',0")
+      :
+    ;;
+    *)
+      continue
+    ;;
+  esac
+
+  control="${line#*\'}"
+  control="${control%%\'*}"
+
+  case "$control" in
+    [Mm][Aa][Ss][Tt][Ee][Rr])
+      MATCHED=1
+      if amixer -c 0 sset "$control" "${MASTER_VOLUME:-90%}" unmute >/dev/null 2>&1; then
+        CONFIGURED=1
+      fi
+    ;;
+    [Pp][Cc][Mm]|[Ss][Pp][Ee][Aa][Kk][Ee][Rr]|[Hh][Ee][Aa][Dd][Pp][Hh][Oo][Nn][Ee]|[Ff][Rr][Oo][Nn][Tt])
+      MATCHED=1
+      if amixer -c 0 sset "$control" "${PCM_VOLUME:-75%}" unmute >/dev/null 2>&1; then
+        CONFIGURED=1
+      fi
+    ;;
+  esac
+done << EOF
+$CONTROLS
+EOF
+
+if [ "$CONFIGURED" = 1 ]; then
+  log_success_msg "Configured audio mixer controls"
+elif [ "$MATCHED" = 1 ]; then
+  log_warning_msg "Found audio mixer controls, but could not configure them"
+else
+  log_warning_msg "No matching audio mixer controls found"
+fi
+
+log_end_msg

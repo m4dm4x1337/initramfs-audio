@@ -1,0 +1,13 @@
+initramfs-audio (1.1) unstable; urgency=medium
+
+  * Improve Debian packaging, build validation, licensing, and documentation.
+  * Document compatibility with tested Debian and Ubuntu releases.
+  * Use portable command lookup in the initramfs hook.
+
+ -- m4dm4x1337 <madmax@example.invalid>  Tue, 01 Dec 2026 00:00:00 +0100
+
+initramfs-audio (1.0) unstable; urgency=medium
+
+  * Initial release.
+
+ -- m4dm4x1337 <madmax@example.invalid>  Tue, 11 Aug 2026 00:00:00 +0200

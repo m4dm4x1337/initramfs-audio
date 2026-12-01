@@ -1,0 +1,16 @@
+Source: initramfs-audio
+Section: sound
+Priority: optional
+Maintainer: m4dm4x1337 <madmax@example.invalid>
+Build-Depends: debhelper-compat (= 11)
+Standards-Version: 4.7.2
+
+Package: initramfs-audio
+Architecture: all
+Depends: ${misc:Depends}, alsa-utils, initramfs-tools
+Homepage: https://github.com/m4dm4x1337/initramfs-audio
+Description: generic ALSA playback support for the initramfs
+ This package provides generic ALSA playback support for the initramfs.
+ It can add selected sound-related userland tools, ALSA data files, sound
+ kernel modules, and a small initramfs runtime helper for mixer and device
+ initialization.
