@@ -1,0 +1,49 @@
+.TH INITRAMFS-AUDIO-DIAGNOSE 1 "December 2026" "initramfs-audio 1.1" "User Commands"
+.SH NAME
+initramfs-audio-diagnose \- inspect ALSA playback devices and their drivers
+.SH SYNOPSIS
+.B initramfs-audio-diagnose
+.SH DESCRIPTION
+.B initramfs-audio-diagnose
+shows the selected ALSA playback device, available ALSA cards and playback
+PCMs, jack states, connected HDMI or DisplayPort outputs, and the kernel
+drivers associated with these devices.
+.PP
+Drivers outside the kernel sound directory are highlighted because they may
+need to be added explicitly to
+.I /etc/initramfs-tools/modules
+for early audio playback. For example, Intel HDMI audio may require the
+.B i915
+graphics driver in addition to
+.BR snd_hda_intel .
+.PP
+The report lists suitable
+.B AUDIO_DEVICE
+assignments for automatic selection, ALSA's default route, and individual
+hardware playback devices. Explicitly disconnected display-audio
+devices are shown without an override. Devices without reliable connection
+detection are marked as unknown and are also shown without an override. The
+device or card selected by the current configuration is marked with an asterisk.
+Additional drivers are separated into drivers already configured for the
+initramfs and missing drivers suggested for inclusion. Diagnostic output uses
+ANSI colors when standard output is a terminal.
+.SH CONFIGURATION
+The selected playback device is obtained from
+.BR initramfs-audio-select-device (1).
+The displayed
+.B AUDIO_DEVICE
+assignments can be used in
+.IR /etc/initramfs-audio/initramfs.conf .
+.SH FILES
+.TP
+.I /etc/initramfs-audio/initramfs.conf
+Main initramfs-audio configuration file.
+.TP
+.I /etc/initramfs-tools/modules
+Additional kernel modules included in the initramfs.
+.SH SEE ALSO
+.BR initramfs-audio-select-device (1),
+.BR aplay (1),
+.BR amixer (1),
+.BR modinfo (8),
+.BR update-initramfs (8)

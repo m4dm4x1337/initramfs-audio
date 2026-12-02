@@ -1,0 +1,114 @@
+#!/bin/sh
+
+# Initramfs-Audio output device selection
+# Copyright (C) 2026 m4dm4x1337
+#
+# This file is part of the initramfs-audio debian package.
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+
+export LC_ALL=C
+
+if [ -s /etc/initramfs-audio/initramfs.conf ]; then
+  . /etc/initramfs-audio/initramfs.conf || true
+fi
+
+case "${AUDIO_DEVICE:-auto}" in
+  ""|auto)
+    ;;
+  *)
+    printf '%s\n' "$AUDIO_DEVICE"
+    exit 0
+    ;;
+esac
+
+SINGLE_QUOTE="'"
+
+do_control_is_on() { # $1 = card number, $2 = control number
+  control_data=$(amixer -c "$1" cget "numid=$2" 2>/dev/null) || return 1
+
+  case "$control_data" in
+    *": values=on"*) return 0 ;;
+    *)                return 1 ;;
+  esac
+}
+
+do_card_id() { # $1 = card number
+  if [ -r "/proc/asound/card$1/id" ]; then
+    cat "/proc/asound/card$1/id"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
+do_card_has_playback() { # $1 = /proc/asound/cardN path
+  for pcm_path in "$1"/pcm*p; do
+    [ -d "$pcm_path" ] && return 0
+  done
+
+  return 1
+}
+
+USB_DEVICE=
+HEADPHONE_DEVICE=
+HDMI_DEVICE=
+
+for card_path in /proc/asound/card[0-9]*; do
+  [ -d "$card_path" ] || continue
+
+  card_number=${card_path##*card}
+  card_id=$(do_card_id "$card_number")
+  controls=$(amixer -c "$card_number" controls 2>/dev/null || true)
+
+  if [ -z "$USB_DEVICE" ] && \
+     grep -q '^DRIVER=snd-usb-audio$' "/sys/class/sound/card$card_number/device/uevent" 2>/dev/null && \
+     do_card_has_playback "$card_path"; then
+    USB_DEVICE="sysdefault:CARD=$card_id"
+  fi
+
+  while IFS= read -r control; do
+    case "$control" in
+      *",name='"*"'")
+        control_number=${control#numid=}
+        control_number=${control_number%%,*}
+        control_name=${control#*name="$SINGLE_QUOTE"}
+        control_name=${control_name%"$SINGLE_QUOTE"}
+        ;;
+      *)
+        continue
+        ;;
+    esac
+
+    case "$control_name" in
+      *[Hh]eadphone*Jack|*[Hh]eadset*Jack)
+        if [ -z "$HEADPHONE_DEVICE" ] && \
+           do_control_is_on "$card_number" "$control_number"; then
+          HEADPHONE_DEVICE="sysdefault:CARD=$card_id"
+        fi
+        ;;
+      HDMI/DP,pcm=*\ Jack)
+        if [ -z "$HDMI_DEVICE" ] && \
+           do_control_is_on "$card_number" "$control_number"; then
+          pcm_device=${control_name#HDMI/DP,pcm=}
+          pcm_device=${pcm_device%% *}
+          HDMI_DEVICE="plughw:$card_number,$pcm_device"
+        fi
+        ;;
+    esac
+  done << EOF
+$controls
+EOF
+done
+
+if [ -n "$USB_DEVICE" ]; then
+  printf '%s\n' "$USB_DEVICE"
+elif [ -n "$HEADPHONE_DEVICE" ]; then
+  printf '%s\n' "$HEADPHONE_DEVICE"
+elif [ -n "$HDMI_DEVICE" ]; then
+  printf '%s\n' "$HDMI_DEVICE"
+else
+  printf '%s\n' default
+fi

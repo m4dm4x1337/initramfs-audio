@@ -19,7 +19,11 @@ require_package lintian
 ARCHITECTURE=$(dpkg-architecture --query DEB_HOST_ARCH)
 CHANGES_FILE="../${PACKAGE}_${VERSION}_${ARCHITECTURE}.changes"
 
-find "./${PACKAGE}/usr/share/initramfs-tools" -type f -exec sh -n {} +
+find \
+  "./${PACKAGE}/usr/bin" \
+  "./${PACKAGE}/usr/share/initramfs-tools" \
+  -type f \
+  -exec sh -n {} +
 find "./${PACKAGE}/debian" \
   -maxdepth 1 \
   -type f \

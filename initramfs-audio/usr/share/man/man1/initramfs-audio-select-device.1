@@ -1,0 +1,42 @@
+.TH INITRAMFS-AUDIO-SELECT-DEVICE 1 "December 2026" "initramfs-audio 1.1" "User Commands"
+.SH NAME
+initramfs-audio-select-device \- select an ALSA playback device
+.SH SYNOPSIS
+.B initramfs-audio-select-device
+.SH DESCRIPTION
+.B initramfs-audio-select-device
+prints one ALSA playback device name for use by applications running in the
+initramfs or the fully booted system.
+.PP
+In automatic mode it prefers the first USB playback device, then a connected
+analog headphone or headset jack, and then a connected HDMI or DisplayPort
+output. If none of these outputs is detected, it prints
+.BR default .
+.SH CONFIGURATION
+The helper reads
+.IR /etc/initramfs-audio/initramfs.conf .
+The
+.B AUDIO_DEVICE
+setting accepts the following values:
+.TP
+.B auto
+Select a device automatically. This is the default.
+.TP
+.B default
+Use ALSA's default playback device.
+.TP
+.I ALSA-device-name
+Print the configured device name unchanged, for example
+.B sysdefault:CARD=PCH
+or
+.BR plughw:0,3 .
+.SH OUTPUT
+Exactly one ALSA playback device name is written to standard output.
+.SH FILES
+.TP
+.I /etc/initramfs-audio/initramfs.conf
+Main initramfs-audio configuration file.
+.SH SEE ALSO
+.BR aplay (1),
+.BR amixer (1),
+.BR update-initramfs (8)

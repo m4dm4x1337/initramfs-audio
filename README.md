@@ -71,6 +71,26 @@ MASTER_VOLUME=90%
 PCM_VOLUME=75%
 ```
 
+### Playback Device Selection
+
+The `AUDIO_DEVICE` setting controls which ALSA playback device applications
+should use:
+
+- `auto` automatically prefers a USB playback device, then a connected analog
+  headphone or headset jack, then a connected HDMI or DisplayPort output.
+- `default` always uses ALSA's default playback device.
+- Any other value is returned unchanged as an explicit ALSA device name, for
+  example `sysdefault:CARD=PCH` or `plughw:0,3`.
+
+The default is `auto`. The selected device can be inspected with:
+
+```bash
+initramfs-audio-select-device
+```
+
+Applications built on top of `initramfs-audio`, such as `plymouth-sound`, can
+use this helper instead of implementing their own hardware-selection logic.
+
 ## Optional ALSA Override
 
 To override ALSA's default device selection, create `/etc/asound.conf`. The
@@ -95,10 +115,71 @@ The same commands can be used from an initramfs shell after rebuilding the
 initramfs and rebooting. Successful playback confirms that the low-level ALSA
 path works in that environment.
 
+For a complete overview, run the diagnostic helper on the fully booted target
+system:
+
+```bash
+initramfs-audio-diagnose
+```
+
+It shows ALSA cards and playback devices, jack states, connected display
+outputs, the selected playback device, and the associated kernel drivers. For
+available devices, it prints a directly usable `AUDIO_DEVICE=...`
+configuration value. Explicitly disconnected HDMI or DisplayPort devices
+remain visible in the table but do not receive an override recommendation.
+Devices whose connection state cannot be determined are marked as `unknown`
+and likewise receive no override. The device or card selected by the current
+`AUDIO_DEVICE` setting is marked with an asterisk.
+
+`AUDIO_DEVICE=auto` detects a connected output when possible, while
+`AUDIO_DEVICE=default` leaves device selection to ALSA or the desktop sound
+server.
+
+The report highlights drivers outside the kernel's sound directory. Drivers
+already listed in the initramfs-tools module configuration are confirmed in
+green; missing drivers are printed in yellow as suggested
+`/etc/initramfs-tools/modules` entries. These may be needed for audio during
+early boot even though playback already works in the fully booted system.
+
 If the update reports missing firmware for a selected sound module, verify
 whether the target hardware needs that file. The hook copies uncompressed,
 XZ-compressed, and Zstandard-compressed firmware reported by `modinfo` when it
 is available.
+
+## Troubleshooting
+
+If playback works after the full system has booted but not in the initramfs,
+compare the detected hardware and loaded drivers in both environments:
+
+```bash
+cat /proc/asound/cards
+aplay -l
+amixer controls
+lsmod
+lspci -k
+dmesg
+```
+
+Some audio paths depend on a driver outside the kernel's sound directory. For
+example, HDMI audio provided by `snd_hda_intel` on Intel graphics hardware may
+also require the `i915` graphics driver and its firmware. Kernel module
+metadata does not necessarily describe these runtime component dependencies,
+so `initramfs-audio` cannot always discover them automatically.
+
+Loading a graphics driver from the initramfs can briefly retrain the HDMI
+link. Some televisions consequently show a short input or signal-detected
+notification during boot. This is harmless but may be unavoidable when HDMI
+audio is required before the real root filesystem is mounted.
+
+Additional drivers can be added through `/etc/initramfs-tools/modules`:
+
+```text
+i915
+```
+
+Rebuild the initramfs afterward and check again. If several usable outputs are
+present, set `AUDIO_DEVICE` explicitly in
+`/etc/initramfs-audio/initramfs.conf` to bypass automatic selection.
 
 ## Related Projects
 

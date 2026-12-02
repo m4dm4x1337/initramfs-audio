@@ -1,0 +1,285 @@
+#!/bin/sh
+
+set -e
+
+export LC_ALL=C
+
+if [ -t 1 ]; then
+  ESC=$(printf '\033')
+  BOLD="${ESC}[1m"
+  RED="${ESC}[31m"
+  GREEN="${ESC}[32m"
+  YELLOW="${ESC}[33m"
+  CYAN="${ESC}[36m"
+  RESET="${ESC}[0m"
+else
+  BOLD=
+  RED=
+  GREEN=
+  YELLOW=
+  CYAN=
+  RESET=
+fi
+
+do_header() { # $1 = title
+  printf '\n%s%s%s\n' "$BOLD" "$1" "$RESET"
+}
+
+do_info_value() { # $1 = file, $2 = key
+  sed -n "s/^$2:[[:space:]]*//p" "$1" | head -n 1
+}
+
+do_module_name() { # $1 = sysfs module link
+  module_path=$(readlink -f "$1" 2>/dev/null || true)
+  [ -n "$module_path" ] && printf '%s\n' "${module_path##*/}"
+  return 0
+}
+
+do_module_file() { # $1 = module name
+  modinfo -F filename "$1" 2>/dev/null | head -n 1
+}
+
+do_module_is_configured() { # $1 = module name
+  for modules_file in \
+    /etc/initramfs-tools/modules \
+    /etc/initramfs-tools/modules.d/* \
+    /usr/share/initramfs-tools/modules.d/*; do
+    [ -r "$modules_file" ] || continue
+    while read -r module _ || [ -n "$module" ]; do
+      case "$module" in
+        ""|\#*) continue ;;
+      esac
+      [ "$module" = "$1" ] && return 0
+    done < "$modules_file"
+  done
+
+  return 1
+}
+
+do_control_state() { # $1 = card number, $2 = control number
+  control_data=$(amixer -c "$1" cget "numid=$2" 2>/dev/null || true)
+  case "$control_data" in
+    *": values=on"*)  printf '%s\n' connected ;;
+    *": values=off"*) printf '%s\n' disconnected ;;
+    *)                 printf '%s\n' unknown ;;
+  esac
+}
+
+do_pcm_state() { # $1 = card, $2 = device, $3 = description, $4 = driver
+  if [ "$4" = snd_usb_audio ]; then
+    printf '%s\n' available
+    return 0
+  fi
+
+  case "$3" in
+    *[Ss]peaker*)
+      printf '%s\n' available
+      return 0
+      ;;
+  esac
+
+  headphone_connected=
+  while IFS= read -r control; do
+    case "$control" in
+      *",name='"*"Jack'")
+        control_number=${control#numid=}
+        control_number=${control_number%%,*}
+        control_name=${control#*name=\'}
+        control_name=${control_name%\'}
+        ;;
+      *)
+        continue
+        ;;
+    esac
+
+    case "$control_name" in
+      "HDMI/DP,pcm=$2 Jack")
+        do_control_state "$1" "$control_number"
+        return 0
+        ;;
+      *[Hh]eadphone*Jack|*[Hh]eadset*Jack)
+        if [ "$2" = 0 ] && [ "$(do_control_state "$1" "$control_number")" = connected ]; then
+          headphone_connected=1
+        fi
+        ;;
+    esac
+  done << EOF
+$controls
+EOF
+
+  if [ -n "$headphone_connected" ]; then
+    printf '%s\n' connected
+  else
+    printf '%s\n' unknown
+  fi
+}
+
+DRIVERS=$(mktemp /tmp/initramfs-audio-drivers.XXXXXX)
+trap 'rm -f "$DRIVERS"' EXIT HUP INT TERM
+
+printf '%sinitramfs-audio diagnostics%s\n' "$BOLD" "$RESET"
+
+SELECTED_DEVICE=default
+if SELECT_DEVICE=$(command -v initramfs-audio-select-device 2>/dev/null) && [ -n "$SELECT_DEVICE" ]; then
+  candidate=$($SELECT_DEVICE 2>/dev/null || true)
+  [ -n "$candidate" ] && SELECTED_DEVICE=$candidate
+else
+  printf '%sWarning:%s initramfs-audio-select-device was not found.\n' "$YELLOW" "$RESET"
+fi
+
+printf 'Selected playback device: %s%s%s\n' "$GREEN" "$SELECTED_DEVICE" "$RESET"
+
+do_header "General configuration values"
+printf '  %s%-28s%s %s\n' "$CYAN" 'AUDIO_DEVICE=auto' "$RESET" "detect a connected output"
+printf '  %s%-28s%s %s\n' "$CYAN" 'AUDIO_DEVICE=default' "$RESET" "let ALSA or the desktop sound server choose"
+
+do_header "Playback devices"
+
+card_found=
+selected_device_found=
+for card_path in /proc/asound/card[0-9]*; do
+  [ -d "$card_path" ] || continue
+  card_found=1
+  card_number=${card_path##*card}
+  if [ -r "$card_path/id" ]; then
+    card_id=$(cat "$card_path/id")
+  else
+    card_id=$card_number
+  fi
+  driver=$(do_module_name "/sys/class/sound/card$card_number/device/driver/module")
+  driver_file=$(do_module_file "$driver")
+  controls=$(amixer -c "$card_number" controls 2>/dev/null || true)
+
+  if [ "$SELECTED_DEVICE" = "sysdefault:CARD=$card_id" ]; then
+    card_marker=\*
+    selected_device_found=1
+  else
+    card_marker=
+  fi
+  printf '%1s Card %s%s%s: %s' "$card_marker" "$CYAN" "$card_number" "$RESET" "$card_id"
+  if [ -n "$driver" ]; then
+    printf '  driver=%s' "$driver"
+    printf '%s|%s\n' "$driver" "$driver_file" >> "$DRIVERS"
+  fi
+  printf '\n'
+  printf '    %-14s %-24s %-14s %s\n' DEVICE DESCRIPTION STATE CONFIGURATION
+
+  for info_file in "$card_path"/pcm*p/info; do
+    [ -r "$info_file" ] || continue
+    device=$(do_info_value "$info_file" device)
+    description=$(do_info_value "$info_file" id)
+    [ -n "$description" ] || description=$(do_info_value "$info_file" name)
+    alsa_device="plughw:$card_number,$device"
+    state=$(do_pcm_state "$card_number" "$device" "$description" "$driver")
+    case "$state" in
+      connected|available)
+        state_color=$GREEN
+        configuration_color=$CYAN
+        configuration="AUDIO_DEVICE=$alsa_device"
+        ;;
+      disconnected)
+        state_color=
+        configuration_color=
+        configuration=-
+        ;;
+      *)
+        state=unknown
+        state_color=$YELLOW
+        configuration_color=
+        configuration=-
+        ;;
+    esac
+    if [ "$alsa_device" = "$SELECTED_DEVICE" ]; then
+      marker=\*
+      selected_device_found=1
+    else
+      marker=
+    fi
+    printf '  %1s %s%-14s%s %-24s %s%-14s%s %s%s%s\n' \
+      "$marker" "$GREEN" "$alsa_device" "$RESET" "$description" \
+      "$state_color" "$state" "$RESET" \
+      "$configuration_color" "$configuration" "$RESET"
+  done
+done
+
+if [ -z "$card_found" ]; then
+  printf '%sNo ALSA cards were detected.%s\n' "$RED" "$RESET"
+elif [ -n "$selected_device_found" ]; then
+  printf '\n  * selected playback device\n'
+fi
+
+do_header "Display audio dependencies"
+
+display_found=
+for status_file in /sys/class/drm/card[0-9]*-*/status; do
+  [ -r "$status_file" ] || continue
+  connector=${status_file%/status}
+  connector=${connector##*/}
+  case "$connector" in
+    *-HDMI-*|*-DP-*)
+      ;;
+    *)
+      continue
+      ;;
+  esac
+
+  status=$(cat "$status_file")
+  [ "$status" = connected ] || continue
+  display_found=1
+  drm_card=${connector%%-*}
+  driver=$(do_module_name "/sys/class/drm/$drm_card/device/driver/module")
+  driver_file=$(do_module_file "$driver")
+  printf '%s%s%s: connected' "$CYAN" "$connector" "$RESET"
+  if [ -n "$driver" ]; then
+    printf '  graphics-driver=%s' "$driver"
+    printf '%s|%s\n' "$driver" "$driver_file" >> "$DRIVERS"
+  fi
+  printf '\n'
+done
+
+if [ -z "$display_found" ]; then
+  printf 'No connected HDMI or DisplayPort output was detected.\n'
+fi
+
+do_header "Drivers"
+
+sort -u "$DRIVERS" | while IFS='|' read -r driver driver_file; do
+  [ -n "$driver" ] || continue
+  printf '%-24s %s\n' "$driver" "${driver_file:-unknown module path}"
+done
+
+extra_drivers=$(sort -u "$DRIVERS" | while IFS='|' read -r driver driver_file; do
+  case "$driver_file" in
+    */kernel/sound/*|"")
+      ;;
+    *)
+      printf '%s\n' "$driver"
+      ;;
+  esac
+done)
+
+if [ -n "$extra_drivers" ]; then
+  configured_drivers=
+  suggested_drivers=
+  for driver in $extra_drivers; do
+    if do_module_is_configured "$driver"; then
+      configured_drivers="$configured_drivers $driver"
+    else
+      suggested_drivers="$suggested_drivers $driver"
+    fi
+  done
+
+  if [ -n "$configured_drivers" ]; then
+    printf '\n%sAdditional initramfs drivers already configured:%s\n' "$GREEN" "$RESET"
+    for driver in $configured_drivers; do
+      printf '  %s\n' "$driver"
+    done
+  fi
+
+  if [ -n "$suggested_drivers" ]; then
+    printf '\n%sSuggested /etc/initramfs-tools/modules entries:%s\n' "$YELLOW" "$RESET"
+    for driver in $suggested_drivers; do
+      printf '  %s\n' "$driver"
+    done
+  fi
+fi

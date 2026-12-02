@@ -36,6 +36,7 @@ fi
 FILELIST='
 /etc/initramfs-audio/initramfs.conf
 /etc/asound.conf
+/usr/bin/initramfs-audio-select-device
 /usr/share/alsa
 /usr/share/sounds/alsa
 '
