@@ -1,3 +1,9 @@
+initramfs-audio (1.2) unstable; urgency=medium
+
+  * Copy firmware entries that resolve to directories recursively.
+
+ -- m4dm4x1337 <madmax@example.invalid>  Wed, 02 Dec 2026 00:00:00 +0100
+
 initramfs-audio (1.1) unstable; urgency=medium
 
   * Improve Debian packaging, build validation, licensing, and documentation.
