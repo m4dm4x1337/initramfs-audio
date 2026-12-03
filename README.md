@@ -27,7 +27,7 @@ Run the administrative commands in this guide from a root shell.
 Download the Debian package and install it with:
 
 ```bash
-apt-get install ./initramfs-audio_1.1_all.deb
+apt-get install ./initramfs-audio_1.2_all.deb
 ```
 
 The package updates existing initramfs images automatically during
